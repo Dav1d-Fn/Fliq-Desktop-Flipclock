@@ -7,6 +7,8 @@ import { WeatherPlaces } from "./WeatherPlace";
 
 // wttr.in itself updates roughly every 15-30 minutes; asking more often only adds requests.
 const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+// After a failed try, e.g. started with the computer before the network was up.
+const RETRY_MS = 2 * 60 * 1000;
 
 // Keeps ATOMS.WEATHER_REPORT and ATOMS.SUN_DAYS up to date. Runs in the clock window only; the
 // ghost windows and the styling menu read the result through the shared storage.
@@ -28,9 +30,11 @@ export function useWeatherUpdates(): void
     useEffect(() =>
     {
         let cancelled = false;
+        let retryTimer: number | undefined;
 
         async function refresh()
         {
+            window.clearTimeout(retryTimer);
             try
             {
                 const report = await WeatherService.fetchReport(query, language);
@@ -63,6 +67,12 @@ export function useWeatherUpdates(): void
             catch (error)
             {
                 console.error("Could not load the weather:", error);
+                if (!cancelled)
+                {
+                    // Cleared again: the interval may have started a second try meanwhile.
+                    window.clearTimeout(retryTimer);
+                    retryTimer = window.setTimeout(refresh, RETRY_MS);
+                }
             }
         }
 
@@ -72,6 +82,7 @@ export function useWeatherUpdates(): void
         {
             cancelled = true;
             clearInterval(intervalId);
+            window.clearTimeout(retryTimer);
         };
     }, [query, language, store]);
 }

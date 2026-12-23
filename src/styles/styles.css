@@ -86,9 +86,10 @@ button {
 
 /* Right-click menu of the clock (ClockMenu). Dark, with the settings window's green accent. */
 .clock-menu {
-  position: fixed;
+  position: absolute;
   z-index: 10;
   min-width: 180px;
+  width: max-content;
   padding: 4px;
   border-radius: 8px;
   border: 1px solid #3a3f48;

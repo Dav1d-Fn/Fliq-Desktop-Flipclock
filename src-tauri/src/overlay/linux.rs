@@ -79,13 +79,14 @@ extern "C" {
     pub(super) fn gtk_layer_init_for_window(window: *mut c_void);
     pub(super) fn gtk_layer_set_layer(window: *mut c_void, layer: Layer);
     pub(super) fn gtk_layer_set_anchor(window: *mut c_void, edge: Edge, anchor_to_edge: c_int);
+    fn gtk_layer_set_margin(window: *mut c_void, edge: Edge, margin_size: c_int);
     pub(super) fn gtk_layer_set_keyboard_mode(window: *mut c_void, mode: KeyboardMode);
     pub(super) fn gtk_layer_set_exclusive_zone(window: *mut c_void, exclusive_zone: c_int);
     pub(super) fn gtk_layer_set_namespace(window: *mut c_void, name_space: *const std::os::raw::c_char);
     /// Second parameter is a `GdkMonitor*`. Per probe (KWin/Plasma 6.7.3) the call also works on
     /// an already mapped surface within <= 16 ms, without hide/re-show. That explicitly does
     /// **not** hold for margins: KWin collects those and applies them ~200 ms later in one batch.
-    /// That is why the clock positions itself by CSS, not by margin.
+    /// That is why a dragged clock is drawn by the ghosts and the margin only set on release.
     fn gtk_layer_set_monitor(window: *mut c_void, monitor: *mut c_void);
 }
 
@@ -225,7 +226,7 @@ pub(super) fn with_raw_gtk_window(
 /// Returns the mode **actually** set up. `mode` says what is attempted, the return value what
 /// came of it. Every fallback returns `X11`, so the state the frontend sees does not lie: a
 /// window reported as `layer-shell` that is really X11 would suppress dragging by
-/// `startDragging` and instead move the clock by CSS in a window that is not full-output.
+/// `startDragging` and wait for ghosts that cannot be shown.
 #[must_use]
 pub fn apply(window: &tauri::WebviewWindow, mode: OverlayMode) -> OverlayMode {
     match mode {
@@ -252,11 +253,9 @@ pub fn apply(window: &tauri::WebviewWindow, mode: OverlayMode) -> OverlayMode {
                 // -1 means: ignore other exclusive zones. Otherwise an appearing panel would push
                 // the widget away.
                 gtk_layer_set_exclusive_zone(ptr, -1);
-                // All four edges: the surface is as large as the output and the clock sits in it
-                // by CSS, so it moves smoothly while dragging (KWin applies margin changes only in
-                // ~200 ms batches). Only the clock takes clicks (`set_input_region`), the rest is
-                // click-through.
-                for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+                // Top left only: the surface is just as large as the clock (`set_surface`). An
+                // output-sized one would make every small repaint cost a full-output frame.
+                for edge in [Edge::Top, Edge::Left] {
                     gtk_layer_set_anchor(ptr, edge, 1);
                 }
             });
@@ -284,10 +283,28 @@ fn apply_x11(window: &tauri::WebviewWindow) {
     // `startDragging` is how this path is operated.
 }
 
+/// Places the layer surface on its output (`x`/`y` as margins, output-local, may be negative) and
+/// sizes it.
+pub fn set_surface(window: &tauri::WebviewWindow, x: i32, y: i32, w: i32, h: i32) {
+    use gtk::prelude::{GtkWindowExt, WidgetExt};
+
+    let Ok(gtk_win) = window.gtk_window() else {
+        return;
+    };
+    gtk_win.set_size_request(w, h);
+    // Shrinks to the size request; without this the window only ever grows.
+    gtk_win.resize(w.max(1), h.max(1));
+    // SAFETY: valid GtkWindow for the duration of the closure, `gtk_layer_init_for_window` ran.
+    with_raw_gtk_window(window, |ptr| unsafe {
+        gtk_layer_set_margin(ptr, Edge::Left, x);
+        gtk_layer_set_margin(ptr, Edge::Top, y);
+    });
+}
+
 /// Limits the window's click area to the clock's rectangle (window coordinates).
 ///
 /// Under GTK/WebKitGTK the window is often larger than the clock (minimum size, measured 200 px
-/// height), and on the layer-shell path it spans the output. The transparent rest would catch
+/// height), and on the layer-shell path it has a margin for glows. The transparent rest would catch
 /// clicks meant for the window underneath. Set on the widget rather than the GdkWindow, because
 /// GTK keeps the shape there and reapplies it on every realize.
 pub fn set_input_region(window: &tauri::WebviewWindow, x: i32, y: i32, w: i32, h: i32) {

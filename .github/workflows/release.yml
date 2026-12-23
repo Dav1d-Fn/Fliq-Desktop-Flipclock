@@ -1,3 +1,6 @@
+# Tag v2.3.0         -> draft release; publishing it by hand puts it on both update channels.
+# Tag v2.3.0-beta.1  -> published at once as a pre-release, only on the "Beta" channel.
+# The version in tauri.conf.json, Cargo.toml and package.json must match the tag.
 name: Release
 
 on:
@@ -6,10 +9,14 @@ on:
       - "v*"
     branches: [main]
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 jobs:
   build:
+    # A published release is already built, see beta-channel below.
+    if: github.event_name != 'release'
     permissions:
       contents: write
     strategy:
@@ -19,9 +26,7 @@ jobs:
           # 22.04 statt 24.04: baut gegen aeltere glibc/WebKit, laeuft dadurch auch auf
           # neueren Systemen. Andersherum nicht.
           - platform: ubuntu-22.04
-            args: ""
           - platform: windows-latest
-            args: ""
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -68,9 +73,46 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the update packages; the app only installs what matches the key in tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Fliq ${{ github.ref_name }}"
-          releaseDraft: true
-          prerelease: false
-          args: ${{ matrix.args }}
+          releaseDraft: ${{ !contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          # Update files (.sig, latest.json) only here, so local builds need no signing key. An .msi
+          # cannot carry a version like 2.3.0-beta.1, so betas come without one.
+          args: >-
+            --config src-tauri/updater-artifacts.json
+            ${{ matrix.platform == 'windows-latest' && contains(github.ref_name, '-') && '--bundles nsis' || '' }}
+
+  # The "Beta" channel (src-tauri/src/updates.rs): one fixed pre-release whose latest.json is that of
+  # the newest build. Betas get there right after their build, finished versions once published.
+  # ponytail: last one wins; a 2.2.1 after 2.3.0-beta.1 hides that beta from new beta users until
+  # the next one is built.
+  beta-channel:
+    needs: build
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'release' && !github.event.release.prerelease) ||
+        (needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/') && contains(github.ref_name, '-')))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || github.ref_name }}
+    steps:
+      - name: Point the channel at this version
+        run: |
+          gh release download "$TAG" --pattern latest.json
+          # Linux and Windows add their part one after the other; a missing one would cut off updates.
+          jq -e '.platforms | has("linux-x86_64-rpm") and has("linux-x86_64-deb") and has("windows-x86_64-nsis")' latest.json
+          if ! gh release view beta-channel > /dev/null 2>&1
+          then
+            gh release create beta-channel --prerelease --target "$GITHUB_SHA" --title "Beta channel (updater files)" \
+              --notes "Only the file Fliq reads when its update channel is set to Beta. Nothing to download here, see the other releases."
+          fi
+          gh release upload beta-channel --clobber latest.json

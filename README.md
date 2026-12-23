@@ -47,6 +47,10 @@ $url = ((irm https://api.github.com/repos/Dav1d-Fn/Fliq-Desktop-Flipclock/releas
 
 Or grab the `.exe` (or `.msi`) by hand from the [Releases](https://github.com/Dav1d-Fn/Fliq-Desktop-Flipclock/releases/latest) page.
 
+### Updates
+
+From 2.3 on, Fliq looks for new versions itself and installs them under **App › General › Updates** when you say so. Set the update channel to **Beta** there to get new versions earlier, for testing.
+
 ### macOS 🍎
 
 Not available — there is no Mac to build or test on.

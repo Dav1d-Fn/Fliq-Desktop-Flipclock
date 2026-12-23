@@ -59,6 +59,20 @@ test("COUNT ends a series", () =>
     assert.equal(titled("Standup").length, 3);
 });
 
+test("cancelled events and occurrences are left out", () =>
+{
+    const event = (...lines: string[]) => ["BEGIN:VEVENT", ...lines, "END:VEVENT"];
+    const text = [
+        "BEGIN:VCALENDAR",
+        ...event("UID:a", "SUMMARY:Off", "DTSTART:20261116T090000Z", "STATUS:CANCELLED"),
+        ...event("UID:b", "SUMMARY:Daily", "DTSTART:20261116T090000Z", "RRULE:FREQ=DAILY;COUNT=3"),
+        ...event("UID:b", "SUMMARY:Daily", "RECURRENCE-ID:20261117T090000Z", "DTSTART:20261117T090000Z", "STATUS:CANCELLED"),
+        "END:VCALENDAR",
+    ].join("\r\n");
+    const events = IcsParser.parse(text, "home", windowStart, windowEnd).events;
+    assert.deepEqual(events.map((kept) => [kept.title, new Date(kept.start).getDate()]), [["Daily", 16], ["Daily", 18]]);
+});
+
 test("keyword filter is case-insensitive and takes several terms", () =>
 {
     const titles = UpcomingEvents.filtered(parsed.events, sources, { keywords: "MÜLL, tonne" }).map((event) => event.title);

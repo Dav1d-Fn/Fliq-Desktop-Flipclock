@@ -51,6 +51,7 @@ const SETTINGS: Record<string, Setting> = {
     autostart: ATOMS.AUTOSTART,
     hideInTaskbar: ATOMS.HIDE_IN_TASKBAR,
     alwaysOnTop: ATOMS.ALWAYS_ON_TOP,
+    betaUpdates: ATOMS.BETA_UPDATES,
 };
 
 // What Fliq stores besides the schema fields: the block layout, and the weather caches the

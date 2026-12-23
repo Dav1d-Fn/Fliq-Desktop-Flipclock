@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { ClockWindow } from "../../overlay/ClockWindow";
 
 export interface ClockMenuItem
 {
@@ -11,7 +12,7 @@ export interface ClockMenuItem
 
 interface ClockMenuProps
 {
-    // Viewport position of the right-click.
+    // Output-local position of the right-click.
     x: number;
     y: number;
     items: ClockMenuItem[];
@@ -37,8 +38,9 @@ const IDLE_CLOSE_MS = 4000;
 function ClockMenu({ x, y, items, onClose }: ClockMenuProps)
 {
     const menuRef = useRef<HTMLDivElement>(null);
-    // Keeps the menu on screen: the surface is the whole output, so near its right or bottom edge
-    // the menu opens to the other side of the pointer.
+    // Keeps the menu on screen. At the right edge it is only pushed back, not flipped to the other
+    // side of the pointer: that way it mostly stays over the clock, and the window can grow
+    // downwards without moving. At the bottom edge it opens upwards.
     useLayoutEffect(() =>
     {
         const menu = menuRef.current;
@@ -48,8 +50,8 @@ function ClockMenu({ x, y, items, onClose }: ClockMenuProps)
         }
         const width = menu.offsetWidth;
         const height = menu.offsetHeight;
-        const left = x + width > window.innerWidth ? Math.max(0, x - width) : x;
-        const top = y + height > window.innerHeight ? Math.max(0, y - height) : y;
+        const left = Math.max(0, Math.min(x, ClockWindow.monitorSize.width - width));
+        const top = y + height > ClockWindow.monitorSize.height ? Math.max(0, y - height) : y;
         menu.style.left = `${left}px`;
         menu.style.top = `${top}px`;
         menu.style.visibility = "visible";

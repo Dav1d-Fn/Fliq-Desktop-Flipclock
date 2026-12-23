@@ -3,6 +3,7 @@ pub mod commands;
 pub mod overlay;
 #[cfg(target_os = "linux")]
 pub mod tuxhub;
+pub mod updates;
 
 use commands::OverlayState;
 
@@ -42,6 +43,7 @@ pub fn run(mode: overlay::OverlayMode, config: overlay::LinuxConfig) {
         )
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             use tauri::Manager;
             let window = app.get_webview_window("main");
@@ -103,6 +105,8 @@ pub fn run(mode: overlay::OverlayMode, config: overlay::LinuxConfig) {
             commands::open_stylingmenu_window,
             commands::quit_app,
             calendar::fetch_calendar,
+            updates::check_for_update,
+            updates::install_update,
             commands::get_overlay_state,
             commands::set_overlay_margin,
             commands::set_overlay_mode,
@@ -113,9 +117,13 @@ pub fn run(mode: overlay::OverlayMode, config: overlay::LinuxConfig) {
             #[cfg(target_os = "linux")]
             commands::set_input_region,
             #[cfg(target_os = "linux")]
+            commands::set_overlay_surface,
+            #[cfg(target_os = "linux")]
             overlay::ghost::ghost_show,
             #[cfg(target_os = "linux")]
             overlay::ghost::ghost_hide,
+            #[cfg(target_os = "linux")]
+            overlay::ghost::ghost_keep_alive,
             #[cfg(target_os = "linux")]
             tuxhub::tuxhub_ready,
             #[cfg(target_os = "linux")]

@@ -113,7 +113,8 @@
    font-family: var(--text-font) !important;
 }
 
-/* Seconds bar: the track as wide as the block, the fill grows over each minute. */
+/* Seconds bar: the track as wide as the block, the fill grows over each minute (its transition
+   is set by BlockContent, one step per pixel). */
 .seconds-bar {
    flex: 1;
    height: var(--bar-thickness);
@@ -127,7 +128,6 @@
    height: 100%;
    background: var(--bar-color);
    border-radius: var(--bar-radius);
-   transition: width 1s linear;
 }
 
 /* Text styles of text, weather and calendar (StyledText): cards and separators keep the same

@@ -20,7 +20,7 @@ gtk-layer-shell, X11 fallback). macOS is not shipped. Meant to grow into a widge
 
 - `src/windows/` — one folder per window, each with its `main.tsx` entry:
   - `clock/ClockApp` — the clock window (context menu, window setup, weather updates, tuxhub).
-  - `ghost/` — copy of the clock drawn on another monitor while dragging (Linux layer-shell).
+  - `ghost/` — copy of the clock drawn on every monitor while dragging (Linux layer-shell).
   - `styling/StylingApp` — settings window: sidebar + one page at a time (`SettingsPages`).
     `layoutEditor/` is the Clock › Layout page: `LayoutCanvas` (the real GridClock with an
     editing layer: cells, snap ghost, drag and resize handles; `GridStepper` −/+ pills for
@@ -93,7 +93,8 @@ gtk-layer-shell, X11 fallback). macOS is not shipped. Meant to grow into a widge
   previews); the animations are pure CSS at the end of `faces.css` (off under
   `prefers-reduced-motion`), staggered by a `--column` the faces set per dot column, LCD
   character or nixie tube. Keep them light: few animated elements (dots are grouped per
-  column), opacity/fill-opacity, keyframes that hold still most of the cycle. Per block also
+  column), fill-opacity or a registered custom property, keyframes that hold still most of the
+  cycle; never `opacity` on an HTML element or svg root (WebKitGTK then draws every frame). Per block also
   `effectSpeed`/`effectStrength` (percent, set as `--effect-speed`/`--effect-strength`, which
   divide the durations and scale each keyframe's dip) and `effectVariant` (`EFFECT_VARIANTS`
   per style and effect, first entry = unset = the original look; class `effect-variant-<name>`).
@@ -116,11 +117,17 @@ gtk-layer-shell, X11 fallback). macOS is not shipped. Meant to grow into a widge
   events in `CALENDAR_FEEDS`; `useCalendarUpdates` refreshes in the clock window. Links are
   secrets: never logged, errors are codes. The calendar block (`blocks/CalendarBlock`, drawn by
   `clock/CalendarSegment`) keeps its settings in `LayoutBlock.calendar`, its layout in `display`.
-- `src/overlay/` — `ClockWindow` (input region, size, placement), `ClockDragController`,
+- `src/overlay/` — `ClockWindow` (input region, size, placement; on layer-shell the window is only
+  as large as the clock plus open menu, because every repaint costs the whole window), `ClockDragController`
+  (layer-shell: the ghosts draw the clock while dragging, its own window moves once on release),
   `PointerMotion` (draws the dragged clock every frame; WebKitGTK delivers pointer moves in bunches).
 - `src/settings/` — `atoms.ts` (every setting; localStorage keys must never change),
   `options.ts` (choices for the UI and tuxhub), `AppActions` (autostart, taskbar, on-top, quit —
   shared by context menu and tuxhub), `SettingsReset`.
+- `src/updates/` + `src-tauri/src/updates.rs` — in-app updates: `useUpdateChecks` (clock window: at
+  start, daily) stores a find in `AVAILABLE_UPDATE`, `UpdatesCard` (App › General) installs it. Channels
+  Release/Beta; Linux packages are installed by our own `pkexec rpm/dpkg` call, not the plugin's
+  (rpm sorts 2.3.0-beta.1 above 2.3.0). The signing key is `~/.tauri/fliq.key` and the repo secrets.
 - `src/tuxhub/` — live settings interface for tuxhub (Linux): `TuxhubBridge`, `tuxhubSchema`.
   `settings.get`/`settings.set`/`settings.reset` reach every stored setting including the
   layout; a layout from outside is checked by `src/layout/LayoutValidator` first.
@@ -144,6 +151,12 @@ gtk-layer-shell, X11 fallback). macOS is not shipped. Meant to grow into a widge
 2. Per-block settings: an optional field on `LayoutBlock`, read in `ClockBlock` or the block's
    definition, edited in `BlockInspector` or the kind's settings panel. tuxhub does not show
    blocks.
+
+## Releasing
+
+- Version in `package.json` (+ lock), `src-tauri/Cargo.toml` (+ lock) and `tauri.conf.json`, notes in `docs/`,
+  then the tag. `v2.3.0-beta.1` is published at once as a pre-release, `v2.3.0` stays a draft until
+  published by hand. Never delete the pre-release `beta-channel`: beta users read their updates there.
 
 ## Checks
 

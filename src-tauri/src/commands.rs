@@ -84,10 +84,27 @@ pub fn set_input_region(window: tauri::WebviewWindow, x: i32, y: i32, w: i32, h:
     overlay::linux::set_input_region(&window, x, y, w, h);
 }
 
+/// Places and sizes the clock's layer surface, see `overlay::linux::set_surface`. Does nothing on
+/// the X11 path, where the window manager owns the position.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub fn set_overlay_surface(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, OverlayState>,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+) {
+    if state.mode == overlay::OverlayMode::LayerShell {
+        overlay::linux::set_surface(&window, x, y, w, h);
+    }
+}
+
 /// On release: move to another output (if needed) and store the position.
 ///
-/// `x`/`y` are **output-local**: the clock's place in the full-output surface, set by CSS in the
-/// frontend. Stored under the old names `margin_x/y`, so existing `linux.json` files keep their
+/// `x`/`y` are the clock's **output-local** place; the surface follows through
+/// `set_overlay_surface`. Stored under the old names `margin_x/y`, so existing `linux.json` files keep their
 /// position.
 #[cfg(target_os = "linux")]
 #[tauri::command]

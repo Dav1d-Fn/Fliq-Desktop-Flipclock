@@ -1,6 +1,7 @@
 import { useAtomValue } from "jotai";
 import { useStrings } from "../../../i18n/useStrings";
 import { ATOMS } from "../../../settings/atoms";
+import { useAvailableUpdate } from "../../../updates/useAvailableUpdate";
 import { PAGE_GROUPS, SETTINGS_PAGES, type PageId } from "../SettingsPages";
 import { useAppVersion } from "../useAppVersion";
 import { FliqLogo } from "./FliqLogo";
@@ -11,11 +12,13 @@ interface SidebarProps
     onNavigate: (pageId: PageId) => void;
 }
 
-// Navigation: the pages of SETTINGS_PAGES, grouped. Saved layouts shows how many there are.
+// Navigation: the pages of SETTINGS_PAGES, grouped. Saved layouts shows how many there are,
+// General a mark when an update can be installed there.
 export function Sidebar({ currentPage, onNavigate }: SidebarProps)
 {
     const version = useAppVersion();
     const strings = useStrings();
+    const availableUpdate = useAvailableUpdate();
     const savedLayoutCount = useAtomValue(ATOMS.SAVED_LAYOUTS).length;
 
     return (
@@ -42,6 +45,7 @@ export function Sidebar({ currentPage, onNavigate }: SidebarProps)
                             <page.icon size={17} stroke={1.8} />
                             {strings.sidebar.pages[page.id]}
                             {page.id === "savedLayouts" && savedLayoutCount > 0 && <span className="nav-count">{savedLayoutCount}</span>}
+                            {page.id === "general" && availableUpdate && <span className="nav-count nav-update">{strings.sidebar.update}</span>}
                         </button>
                     ))}
                 </div>

@@ -3,7 +3,7 @@ import "@pqina/flip/dist/flip.min.css";
 
 import { useEffect, useRef } from "react";
 import ReactDOM from "react-dom/client";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useAtomValue } from "jotai";
 import GridClock from "../../clock/GridClock";
@@ -17,8 +17,7 @@ interface GhostPosition
 }
 
 // Copy of the clock in a ghost window (one per output, created on the first drag). While the
-// clock is dragged across a monitor border, the part on this output is drawn here; see
-// ClockDragController. Settings reach it through the shared storage like any other window.
+// clock is dragged, the part on this output is drawn here; see ClockDragController. Settings reach it through the shared storage like any other window.
 function Ghost()
 {
     const layout = useAtomValue(ATOMS.CLOCK_LAYOUT);
@@ -31,6 +30,7 @@ function Ghost()
         // work. Listening on the own label only, otherwise every ghost would also receive the
         // events meant for the others.
         const label = getCurrentWebviewWindow().label;
+        let drawn = false;
         const unlisten = listen<GhostPosition>("ghost-pos", ({ payload }) =>
         {
             const element = wrapper.current;
@@ -40,6 +40,15 @@ function Ghost()
             }
             element.style.transform = `translate(${payload.x}px, ${payload.y}px)`;
             element.style.visibility = payload.visible ? "visible" : "hidden";
+            if (payload.visible && !drawn)
+            {
+                // The clock window hides its own clock once a copy is really on screen.
+                requestAnimationFrame(() => requestAnimationFrame(() =>
+                {
+                    emitTo("main", "ghost-drawn", label).catch((error) => console.error("ghost-drawn failed:", error));
+                }));
+            }
+            drawn = payload.visible;
         }, { target: label });
 
         return () =>

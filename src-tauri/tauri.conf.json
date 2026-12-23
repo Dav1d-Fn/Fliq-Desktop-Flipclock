@@ -1,6 +1,6 @@
 {
   "productName": "Fliq",
-  "version": "2.2.0",
+  "version": "2.3.0-beta.1",
   "identifier": "com.flipclock.dev",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -25,6 +25,14 @@
     ],
     "security": {
       "csp": null
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFGRjUxMTE1MDk3RUU4NjIKUldSaTZINEpGUkgxSHltU3ZiQURRMlBqNWluUzYrenJtdUkvYjlCd1JHZjFET1pYYk0yZ2dsNGYK",
+      "endpoints": [
+        "https://github.com/Dav1d-Fn/Fliq-Desktop-Flipclock/releases/latest/download/latest.json"
+      ]
     }
   },
   "bundle": {

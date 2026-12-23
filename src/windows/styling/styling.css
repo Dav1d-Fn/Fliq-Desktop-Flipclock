@@ -394,6 +394,11 @@ body {
   box-sizing: border-box;
 }
 
+.nav-count.nav-update {
+  background: var(--mantine-primary-color-filled);
+  color: #ffffff;
+}
+
 /* Clock › Saved layouts */
 
 .saved-layouts-header {

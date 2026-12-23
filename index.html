@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Fliq</title>
     <!-- Only the transparent, frameless clock window must never show scrollbars. Here and not in
-         styles.css, which all windows share: the styling window has to scroll. -->
+         styles.css, which all windows share: the styling window has to scroll. Not on body: it has
+         no height of its own and would clip the clock. -->
     <style>
-      html, body { overflow: hidden; }
+      html { overflow: hidden; }
     </style>
   </head>
 

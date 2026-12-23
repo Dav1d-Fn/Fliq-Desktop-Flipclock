@@ -121,8 +121,9 @@
 .face-progress .progress-dot-track { fill: var(--bar-track-color, #ffffff26); }
 .face-progress .progress-fill { stroke: var(--bar-color, var(--text-color, #ffffff)); stroke-linecap: round; }
 .face-progress .progress-dot { fill: var(--bar-color, var(--text-color, #ffffff)); }
-.face-progress.animated .progress-fill { transition: stroke-dashoffset 1s linear; }
-.face-progress.animated .progress-dot { transition: opacity 1s linear; }
+/* In steps of about a pixel: a linear transition repaints on every frame, all day. */
+.face-progress.animated .progress-fill { transition: stroke-dashoffset 1s steps(10); }
+.face-progress.animated .progress-dot { transition: opacity 1s steps(10); }
 
 /* Effects: optional animations of the lit styles, switched on by an effect-<name> class on the
    block (ClockBlock, never on frozen previews), with an effect-variant-<name> class for the
@@ -131,7 +132,9 @@
    --effect-speed divides every duration and stagger, its --effect-strength scales how far
    each keyframe dims (both 1 when unset: the original look; opacity clamps itself to 0..1).
    Kept light for a clock that runs all day: mostly opacity, steps() where a slow change would
-   otherwise repaint every frame, and keyframes that hold still most of the cycle. Column-wise
+   otherwise repaint every frame, and keyframes that hold still most of the cycle. Never animate
+   opacity itself on an HTML element or an svg root: WebKitGTK hands that to its compositor, which
+   ignores steps() and draws every frame. Hence fill-opacity and --tube-glow. Column-wise
    dot effects run on the column groups and change fill-opacity, which lit and unlit dots
    inherit, so a dot that lights up keeps the wave's phase. */
 @media (prefers-reduced-motion: no-preference) {
@@ -224,6 +227,11 @@
    }
 
    /* Nixie: each tube's glow swells and settles on its own, or all in step. */
+   .effect-pulse .nixie-tube,
+   .effect-flicker .nixie-tube {
+      opacity: var(--tube-glow);
+   }
+
    .effect-pulse .nixie-tube {
       animation: nixie-pulse calc(5s / var(--effect-speed, 1)) steps(20) infinite alternate;
       animation-delay: calc(var(--column) * -1.3s / var(--effect-speed, 1));
@@ -252,6 +260,13 @@
    .effect-warmup .nixie-digit.face-lit {
       animation: nixie-warmup calc(0.6s / var(--effect-speed, 1)) ease-out;
    }
+}
+
+/* A nixie tube's opacity while an effect runs. Registered, so keyframes can animate it. */
+@property --tube-glow {
+   syntax: "<number>";
+   inherits: false;
+   initial-value: 1;
 }
 
 @keyframes dots-breathe {
@@ -284,13 +299,13 @@
 }
 
 @keyframes segment-flicker {
-   0% { opacity: 1; }
-   60% { opacity: calc(1 - 0.45 * var(--effect-strength, 1)); }
-   60.6% { opacity: 1; }
-   61.2% { opacity: calc(1 - 0.3 * var(--effect-strength, 1)); }
-   62.2% { opacity: 1; }
-   88% { opacity: calc(1 - 0.2 * var(--effect-strength, 1)); }
-   88.5% { opacity: 1; }
+   0% { fill-opacity: 1; }
+   60% { fill-opacity: calc(1 - 0.45 * var(--effect-strength, 1)); }
+   60.6% { fill-opacity: 1; }
+   61.2% { fill-opacity: calc(1 - 0.3 * var(--effect-strength, 1)); }
+   62.2% { fill-opacity: 1; }
+   88% { fill-opacity: calc(1 - 0.2 * var(--effect-strength, 1)); }
+   88.5% { fill-opacity: 1; }
 }
 
 @keyframes segment-ghost {
@@ -315,17 +330,17 @@
 }
 
 @keyframes nixie-pulse {
-   from { opacity: 1; }
-   to { opacity: calc(1 - 0.22 * var(--effect-strength, 1)); }
+   from { --tube-glow: 1; }
+   to { --tube-glow: calc(1 - 0.22 * var(--effect-strength, 1)); }
 }
 
 @keyframes nixie-flicker {
-   0% { opacity: 1; }
-   70% { opacity: calc(1 - 0.6 * var(--effect-strength, 1)); }
-   70.6% { opacity: calc(1 - 0.05 * var(--effect-strength, 1)); }
-   71.1% { opacity: calc(1 - 0.5 * var(--effect-strength, 1)); }
-   72% { opacity: calc(1 - 0.15 * var(--effect-strength, 1)); }
-   72.6% { opacity: 1; }
+   0% { --tube-glow: 1; }
+   70% { --tube-glow: calc(1 - 0.6 * var(--effect-strength, 1)); }
+   70.6% { --tube-glow: calc(1 - 0.05 * var(--effect-strength, 1)); }
+   71.1% { --tube-glow: calc(1 - 0.5 * var(--effect-strength, 1)); }
+   72% { --tube-glow: calc(1 - 0.15 * var(--effect-strength, 1)); }
+   72.6% { --tube-glow: 1; }
 }
 
 @keyframes nixie-warmup {

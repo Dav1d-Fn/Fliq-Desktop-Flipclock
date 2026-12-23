@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ClockWindow, type Monitor } from "./ClockWindow";
 import { PointerMotion } from "./PointerMotion";
@@ -12,31 +12,36 @@ interface Point
 
 // Moving the clock with the mouse.
 //
-// Layer-shell mode: the clock surface is as large as its output and the clock sits in it via a
-// CSS transform (ClockWindow.placeClock). Dragging only moves an element, as smooth as any web
-// page. Moving the surface itself is no option: KWin applies margin changes in batches ~200 ms
-// late.
+// Layer-shell mode: the clock surface is only as large as the clock, and moving it is not smooth
+// (KWin applies margin changes in batches ~200 ms late). So while dragging, the ghosts draw the
+// clock: click-through full-screen windows, one per output, created on the first move and gone
+// again some time after the last drag. The clock's own surface stays where it is, invisible, and
+// keeps the pointer; it is moved once on release, while the copy still covers for it.
+//
+// New ghosts need a moment until they draw. The clock stays visible at its old place until then.
 //
 // While dragging, the clock is drawn on every frame at the position PointerMotion expects for
 // that frame. Drawing only on pointer moves dropped every fifth frame or so, since WebKitGTK
 // delivers them in bunches (measured: ~50 instead of 60 frames per second). WebKitGTK draws at
 // most 60 frames per second, also on faster monitors.
 //
-// A layer surface belongs to exactly one output, so the clock is cut off at its edge. When it
-// reaches onto another monitor while dragging, that monitor's ghost (a click-through full-screen
-// window per output, created on the first drag) draws a copy of the clock there. Dropped on
-// another monitor, the clock surface is moved there; the copy bridges that moment.
-//
 // X11/Windows/macOS: the window is as large as the clock and startDragging moves it.
 export class ClockDragController
 {
+    // A press that moves less is a click and starts no ghosts.
+    private static readonly DRAG_THRESHOLD = 3;
+    // Well below the safety timeout in ghost.rs.
+    private static readonly KEEP_ALIVE_MS = 10_000;
+    // Time for the ghosts to draw their emptied page before they are hidden.
+    private static readonly GHOST_CLEAR_MS = 100;
+
     private readonly element: HTMLElement;
     private mode = "native";
-    // Output-LOCAL position of the clock in its surface; `monitorId` says which output.
+    // Output-LOCAL position of the clock; `monitorId` says which output.
     private position: Point = { x: 0, y: 0 };
     private monitors: Monitor[] = [];
     private monitorId: string | null = null;
-    // One entry per pointerId, so a second pointing device cannot overwrite a first one's drag.
+    // Cleanup of the running drag by pointerId.
     private readonly activeDrags = new Map<number, () => void>();
     private readonly pointerDownListener = (event: PointerEvent) =>
     {
@@ -63,9 +68,10 @@ export class ClockDragController
                 }
 
                 this.monitors = await ClockWindow.fetchMonitors();
+                this.reportMonitorSize();
                 const safe = this.rescuePosition(this.currentMonitor(), state.margin_x, state.margin_y);
                 this.position = safe;
-                ClockWindow.placeClock(safe.x, safe.y);
+                await ClockWindow.placeClock(safe.x, safe.y);
 
                 // A stored value that was off is written back corrected at once, otherwise the
                 // next start would pick up the same unusable value again.
@@ -110,6 +116,15 @@ export class ClockDragController
         return this.monitors.find((monitor) => monitor.id === this.monitorId);
     }
 
+    private reportMonitorSize(): void
+    {
+        const monitor = this.currentMonitor();
+        if (monitor)
+        {
+            ClockWindow.monitorSize = { width: monitor.w, height: monitor.h };
+        }
+    }
+
     private ghostLabel(monitor: Monitor): string
     {
         return `ghost-${this.monitors.indexOf(monitor)}`;
@@ -148,7 +163,8 @@ export class ClockDragController
 
     private async handlePointerDown(event: PointerEvent): Promise<void>
     {
-        if (event.button !== 0)
+        // One drag at a time, the handover after a release included.
+        if (event.button !== 0 || this.activeDrags.size > 0)
         {
             return;
         }
@@ -160,18 +176,22 @@ export class ClockDragController
         // events, also outside the click area and on other monitors (Wayland gives the surface
         // an implicit grab while the button is held).
         target.setPointerCapture(pointerId);
+        // And from here on the window must not move under the pointer (a closing menu would do that).
+        ClockWindow.holdSurface();
 
         await ClockWindow.overlayState.catch(() => null);
 
-        // Released during the await: nothing set up, nothing to clean up.
+        // Released during the await: nothing set up yet.
         if (!target.hasPointerCapture(pointerId))
         {
+            void ClockWindow.releaseSurface();
             return;
         }
 
         if (this.mode !== "layer-shell")
         {
             target.releasePointerCapture(pointerId);
+            void ClockWindow.releaseSurface();
             getCurrentWindow().startDragging();
             return;
         }
@@ -181,6 +201,7 @@ export class ClockDragController
         this.monitors = await ClockWindow.fetchMonitors();
         if (!target.hasPointerCapture(pointerId))
         {
+            void ClockWindow.releaseSurface();
             return;
         }
 
@@ -192,8 +213,7 @@ export class ClockDragController
         // Computed in GLOBAL coordinates, because only those are continuous across monitor
         // borders. Pointer deltas work for that, since the surface does not move while dragging.
         const home: Monitor = this.currentMonitor()
-            ?? { id: "", x: 0, y: 0, w: window.innerWidth, h: window.innerHeight, scale: 1 };
-        const others = this.monitors.filter((monitor) => monitor.id !== home.id);
+            ?? { id: "", x: 0, y: 0, w: window.screen.width, h: window.screen.height, scale: 1 };
         const originX = home.x + this.position.x;
         const originY = home.y + this.position.y;
         const { width, height } = ClockWindow.clockSize();
@@ -215,7 +235,12 @@ export class ClockDragController
         const motion = new PointerMotion();
         motion.record(originX, originY, performance.now());
         let frame = 0;
+        let moved = false;
         let ghostsShown = false;
+        // The copy on the home monitor is on screen; the clock itself is invisible from then on.
+        let copyDrawn = false;
+        let keptAliveAt = 0;
+        let stopListening: Promise<() => void> | null = null;
         // Which ghosts currently show a copy; only those are sent "invisible".
         const ghostVisible = new Map<string, boolean>();
 
@@ -231,40 +256,62 @@ export class ClockDragController
                 .catch((error) => console.error("ghost-pos failed:", error));
         };
 
+        const paintGhosts = () => this.monitors.forEach((monitor) => paintGhost(monitor,
+            drawnX < monitor.x + monitor.w && drawnX + width > monitor.x
+            && drawnY < monitor.y + monitor.h && drawnY + height > monitor.y));
+
         // Runs on every frame until the drag ends.
         const paint = (frameTime: number) =>
         {
             frame = requestAnimationFrame(paint);
-
-            const expected = motion.positionAt(frameTime) ?? { x: globalX, y: globalY };
-            const nextX = Math.min(maxX, Math.max(minX, expected.x));
-            const nextY = Math.min(maxY, Math.max(minY, expected.y));
-            if (Math.round(nextX) === Math.round(drawnX) && Math.round(nextY) === Math.round(drawnY))
-            {
-                // Pointer held still: nothing to redraw, and no input region to send again.
-                return;
-            }
-            drawnX = nextX;
-            drawnY = nextY;
-            ClockWindow.placeClock(drawnX - home.x, drawnY - home.y);
             if (!ghostsShown)
             {
                 return;
             }
-            others.forEach((monitor) => paintGhost(monitor,
-                drawnX < monitor.x + monitor.w && drawnX + width > monitor.x
-                && drawnY < monitor.y + monitor.h && drawnY + height > monitor.y));
-        };
-        frame = requestAnimationFrame(paint);
-
-        // Show all ghosts (each empty, transparent and click-through). Positions only after
-        // that, otherwise `ghost_show` would clear a copy that was just set.
-        invoke("ghost_show")
-            .then(() =>
+            if (frameTime - keptAliveAt > ClockDragController.KEEP_ALIVE_MS)
             {
-                ghostsShown = true;
-            })
-            .catch((error) => console.error("ghost_show failed:", error));
+                keptAliveAt = frameTime;
+                invoke("ghost_keep_alive").catch((error) => console.error("ghost_keep_alive failed:", error));
+            }
+
+            const expected = motion.positionAt(frameTime) ?? { x: globalX, y: globalY };
+            const nextX = Math.min(maxX, Math.max(minX, expected.x));
+            const nextY = Math.min(maxY, Math.max(minY, expected.y));
+            const still = Math.round(nextX) === Math.round(drawnX) && Math.round(nextY) === Math.round(drawnY);
+            // Pointer held still: nothing to redraw. But a new ghost misses everything sent before
+            // its page listens, so it is told on every frame until it answers.
+            if (still && copyDrawn)
+            {
+                return;
+            }
+            drawnX = nextX;
+            drawnY = nextY;
+            paintGhosts();
+        };
+
+        const beginMoving = () =>
+        {
+            moved = true;
+            stopListening = listen<string>("ghost-drawn", () =>
+            {
+                if (ghostsShown && !copyDrawn)
+                {
+                    copyDrawn = true;
+                    ClockWindow.setVisible(false);
+                }
+            });
+            // Show all ghosts (each empty, transparent and click-through). Positions only after
+            // that, otherwise `ghost_show` would clear a copy that was just set.
+            stopListening
+                .then(() => invoke("ghost_show"))
+                .then(() =>
+                {
+                    ghostsShown = true;
+                    keptAliveAt = performance.now();
+                })
+                .catch((error) => console.error("ghost_show failed:", error));
+            frame = requestAnimationFrame(paint);
+        };
 
         const onMove = (event: PointerEvent) =>
         {
@@ -272,8 +319,18 @@ export class ClockDragController
             {
                 return;
             }
-            const pointerX = originX + (event.screenX - startScreenX);
-            const pointerY = originY + (event.screenY - startScreenY);
+            const deltaX = event.screenX - startScreenX;
+            const deltaY = event.screenY - startScreenY;
+            if (!moved)
+            {
+                if (Math.hypot(deltaX, deltaY) < ClockDragController.DRAG_THRESHOLD)
+                {
+                    return;
+                }
+                beginMoving();
+            }
+            const pointerX = originX + deltaX;
+            const pointerY = originY + deltaY;
             globalX = Math.min(maxX, Math.max(minX, pointerX));
             globalY = Math.min(maxY, Math.max(minY, pointerY));
             motion.record(pointerX, pointerY, event.timeStamp);
@@ -288,6 +345,7 @@ export class ClockDragController
             {
                 target.releasePointerCapture(pointerId);
             }
+            cancelAnimationFrame(frame);
         };
 
         // Runs on every path that ends the drag. Rust also hides the ghosts after a safety
@@ -295,11 +353,13 @@ export class ClockDragController
         const finish = () =>
         {
             detach();
-            if (frame)
+            ClockWindow.setVisible(true);
+            void ClockWindow.releaseSurface();
+            if (moved)
             {
-                cancelAnimationFrame(frame);
+                stopListening?.then((stop) => stop()).catch(() => undefined);
+                invoke("ghost_hide").catch((error) => console.error("ghost_hide failed:", error));
             }
-            invoke("ghost_hide").catch((error) => console.error("ghost_hide failed:", error));
             this.activeDrags.delete(pointerId);
         };
 
@@ -310,10 +370,10 @@ export class ClockDragController
                 return;
             }
             detach();
-            if (frame)
+            if (!moved)
             {
-                cancelAnimationFrame(frame);
-                frame = 0;
+                finish();
+                return;
             }
 
             // The target monitor is the one under the middle of the clock.
@@ -322,36 +382,29 @@ export class ClockDragController
                 ?? home;
             const position = this.clampToMonitor(destination, globalX - destination.x, globalY - destination.y);
             this.position = position;
+            this.monitorId = destination.id || this.monitorId;
+            this.reportMonitorSize();
 
-            if (destination.id !== home.id && ghostsShown)
+            // The copy stands exactly at the target while the clock surface is moved there. The
+            // clock itself is invisible meanwhile, or it would flash at the old place.
+            if (copyDrawn)
             {
-                // The copy stands exactly at the target while the clock surface is moved there.
-                // The clock itself stays invisible meanwhile, or it would flash on the old monitor.
                 drawnX = destination.x + position.x;
                 drawnY = destination.y + position.y;
-                paintGhost(destination, true);
-                others.filter((monitor) => monitor.id !== destination.id).forEach((monitor) => paintGhost(monitor, false));
-                const wrapper = ClockWindow.wrapper();
-                if (wrapper)
-                {
-                    wrapper.style.visibility = "hidden";
-                }
-                this.monitorId = destination.id;
-                await this.persistPlacement(position.x, position.y);
-                ClockWindow.placeClock(position.x, position.y);
-                if (wrapper)
-                {
-                    wrapper.style.visibility = "visible";
-                }
-                // Two frames, so the clock is painted at its new place before the copy goes.
-                await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                paintGhosts();
             }
-            else
-            {
-                this.monitorId = destination.id || this.monitorId;
-                ClockWindow.placeClock(position.x, position.y);
-                this.persistPlacement(position.x, position.y);
-            }
+            ClockWindow.setVisible(false);
+            await nextFrames();
+            await this.persistPlacement(position.x, position.y);
+            const placed = ClockWindow.placeClock(position.x, position.y);
+            await ClockWindow.releaseSurface();
+            await placed;
+            ClockWindow.setVisible(true);
+            // So the clock is painted at its new place before the copy goes.
+            await nextFrames();
+            // Emptied first: KWin fades a closing window out, the copy would show through.
+            this.monitors.forEach((monitor) => paintGhost(monitor, false));
+            await new Promise((resolve) => setTimeout(resolve, ClockDragController.GHOST_CLEAR_MS));
             finish();
         };
 
@@ -360,4 +413,10 @@ export class ClockDragController
         target.addEventListener("pointerup", onEnd);
         target.addEventListener("pointercancel", onEnd);
     }
+}
+
+// Two frames: the first may already be under way, after the second the page is painted.
+function nextFrames(): Promise<unknown>
+{
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }

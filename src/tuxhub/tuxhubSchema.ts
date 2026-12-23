@@ -102,6 +102,12 @@ const SECTIONS: { id: string; label: Text; fields: FieldDef[] }[] = [
                     { value: "x11", label: { en: "X11 Compatibility", de: "X11-Kompatibilität" } },
                 ],
             },
+            {
+                key: "betaUpdates",
+                type: "toggle",
+                label: { en: "Offer beta updates", de: "Beta-Updates anbieten" },
+                help: { en: "New versions earlier, for testing. Installed from the settings window.", de: "Neue Versionen früher, zum Testen. Installiert wird im Einstellungsfenster." },
+            },
         ],
     },
     {

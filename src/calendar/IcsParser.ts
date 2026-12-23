@@ -76,8 +76,13 @@ export class IcsParser
         }
 
         const events: CalendarEvent[] = [];
-        const keep = (title: string, startDate: ICAL.Time, endDate: ICAL.Time | null) =>
+        const keep = (event: ICAL.Event, startDate: ICAL.Time, endDate: ICAL.Time | null) =>
         {
+            // A called-off event or occurrence stays in the file, only marked.
+            if (String(event.component.getFirstPropertyValue("status")).toUpperCase() === "CANCELLED")
+            {
+                return;
+            }
             const allDay = startDate.isDate;
             const start = startDate.toJSDate().getTime();
             let end = endDate ? endDate.toJSDate().getTime() : start;
@@ -89,13 +94,13 @@ export class IcsParser
             const overlaps = end > windowStart && start < windowEnd || start === end && start >= windowStart && start < windowEnd;
             if (overlaps)
             {
-                events.push({ sourceId, title: title.trim(), start, end, allDay });
+                events.push({ sourceId, title: (event.summary ?? "").trim(), start, end, allDay });
             }
         };
 
         for (const event of singles)
         {
-            keep(event.summary ?? "", event.startDate, event.endDate);
+            keep(event, event.startDate, event.endDate);
         }
         for (const event of series.values())
         {
@@ -108,7 +113,7 @@ export class IcsParser
                     break;
                 }
                 const details = event.getOccurrenceDetails(next);
-                keep(details.item.summary ?? "", details.startDate, details.endDate);
+                keep(details.item, details.startDate, details.endDate);
             }
         }
 

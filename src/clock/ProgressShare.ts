@@ -7,8 +7,19 @@ const STEP_SECONDS: Record<ProgressUnit, number> = { minute: 1, hour: 60, day: 6
 // Dots of the dots shape: one per second, per five minutes, per hour.
 export const PROGRESS_DOT_COUNTS: Record<ProgressUnit, number> = { minute: 60, hour: 12, day: 24 };
 
+// Most repaints per second of a smooth bar. Every one makes the compositor blend the whole
+// clock window again.
+const MAX_STEPS_PER_SECOND = 20;
+
+// In how many steps the bar covers the `pixels` it moves within one second: one per device
+// pixel. It looks the same as moving on every frame, which kept the GPU busy all day.
+export function progressSteps(pixels: number): number
+{
+    return Math.min(MAX_STEPS_PER_SECOND, Math.max(1, Math.round(pixels)));
+}
+
 // Share (0..1] of the unit to show at `now`. Smooth: where it will be at the next full second,
-// reached by a 1 s linear transition (the old seconds bar: full after second 59). Stepped:
+// reached by a 1 s transition in small steps (the old seconds bar: full after second 59). Stepped:
 // the current step counts as done, shown without a transition.
 export function progressShare(now: Date, unit: ProgressUnit, motion: ProgressMotion): number
 {

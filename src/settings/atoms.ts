@@ -7,6 +7,7 @@ import type { CalendarFeed, CalendarSource } from "../calendar/CalendarTypes";
 import type { SunDays, WeatherReport } from "../weather/WeatherTypes";
 import type { WeatherPlace } from "../weather/WeatherPlace";
 import { systemDateLanguage, systemUiLanguage } from "../i18n/UiLanguage";
+import type { AvailableUpdate } from "../updates/AppUpdates";
 import type { SettingsColorScheme, UiLanguage } from "./options";
 
 // Before any atom reads storage: turns the old two-row settings into a grid layout, once.
@@ -28,6 +29,9 @@ export const ATOMS = {
     AUTOSTART: atomWithStorage("autostart", false),
     HIDE_IN_TASKBAR: atomWithStorage("hideInTaskbar", true),
     ALWAYS_ON_TOP: atomWithStorage("alwaysOnTop", true),
+    // Also offer beta versions. AVAILABLE_UPDATE is what the last check found, no setting.
+    BETA_UPDATES: atomWithStorage("betaUpdates", false),
+    AVAILABLE_UPDATE: atomWithStorage<AvailableUpdate | null>("availableUpdate", null),
     // The blocks and the grid. Edited in the settings window only.
     CLOCK_LAYOUT: atomWithStorage<ClockLayout>(LAYOUT_KEYS.layout, DEFAULT_LAYOUT),
     // Clock › Saved layouts: named copies of CLOCK_LAYOUT, and the one last saved or loaded

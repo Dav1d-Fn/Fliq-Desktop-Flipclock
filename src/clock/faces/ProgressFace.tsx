@@ -19,12 +19,13 @@ const DOTS_RADIUS = 44;
 
 // A ring filling up, or dots around a circle lighting up in turn, over one unit (see
 // progressShare). Smooth moves by a 1 s CSS transition (faces.css), never backwards: the jump
-// back at the end of the unit is drawn without one.
+// back at the end of the unit is drawn without one. Hours and days move less than a pixel per
+// second, so they need none.
 export function ProgressFace({ shape, now, unit, motion, member }: ProgressFaceProps)
 {
     const share = progressShare(now, unit, motion);
     const lastShare = useRef(share);
-    const animated = motion === "smooth" && share >= lastShare.current;
+    const animated = motion === "smooth" && unit === "minute" && share >= lastShare.current;
     lastShare.current = share;
     const className = `clock-face face-progress${animated ? " animated" : ""}`;
 

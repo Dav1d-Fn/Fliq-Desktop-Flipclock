@@ -14,6 +14,8 @@ import { ClockDragController } from "../../overlay/ClockDragController";
 import { ClockWindow } from "../../overlay/ClockWindow";
 import { useWeatherUpdates } from "../../weather/useWeatherUpdates";
 import { useCalendarUpdates } from "../../calendar/useCalendarUpdates";
+import { useAvailableUpdate } from "../../updates/useAvailableUpdate";
+import { useUpdateChecks } from "../../updates/useUpdateChecks";
 import { AppActions } from "../../settings/AppActions";
 import { ATOMS } from "../../settings/atoms";
 import { TuxhubBridge } from "../../tuxhub/TuxhubBridge";
@@ -37,6 +39,8 @@ function ClockApp()
 
     useWeatherUpdates();
     useCalendarUpdates();
+    useUpdateChecks();
+    const availableUpdate = useAvailableUpdate();
 
     // Window flags and position, once per page load, with the values from storage.
     useEffect(() =>
@@ -74,6 +78,14 @@ function ClockApp()
         };
     }, []);
 
+    // Never WebKit's own menu ("Reload", ...), also not next to the clock.
+    useEffect(() =>
+    {
+        const suppress = (event: Event) => event.preventDefault();
+        window.addEventListener("contextmenu", suppress);
+        return () => window.removeEventListener("contextmenu", suppress);
+    }, []);
+
     // Settings page in tuxhub, if it is installed (src/tuxhub.ts).
     useEffect(() => TuxhubBridge.start(), []);
 
@@ -87,7 +99,7 @@ function ClockApp()
         }
         const observer = new ResizeObserver(() =>
         {
-            ClockWindow.updateInputRegion();
+            ClockWindow.fitSurface().catch((error) => console.error("Fitting the window failed:", error));
             ClockWindow.fitWindowToClock().catch((error) => console.error("Resizing the window failed:", error));
         });
         observer.observe(container);
@@ -112,14 +124,19 @@ function ClockApp()
         setAlwaysOnTop(!alwaysOnTop);
     }
 
-    // Click area grows with the menu and shrinks back once it is gone. Runs after the menu has
+    // Window and click area grow with the menu and shrink back once it is gone. Runs after the menu has
     // placed itself (its layout effect runs first).
     useEffect(() =>
     {
-        ClockWindow.updateInputRegion();
+        ClockWindow.fitSurface().catch((error) => console.error("Fitting the window failed:", error));
     }, [menuAt]);
 
+    // A found update shows up first; it is installed from the settings window.
+    const updateItems: ClockMenuItem[] = availableUpdate
+        ? [{ label: strings.menu.update(availableUpdate.version), action: () => void AppActions.openSettings() }]
+        : [];
     const menuItems: ClockMenuItem[] = [
+        ...updateItems,
         { label: strings.menu.settings, action: () => void AppActions.openSettings() },
         { label: strings.menu.autostart, checked: autostart, action: () => void toggleAutostart() },
         { label: strings.menu.hideInTaskbar, checked: hideInTaskbar, action: () => void toggleHideInTaskbar() },
@@ -135,7 +152,7 @@ function ClockApp()
         const position = { x: event.clientX, y: event.clientY };
         if (await ClockWindow.isLayerShell())
         {
-            setMenuAt(position);
+            setMenuAt(ClockWindow.toMonitor(position.x, position.y));
             return;
         }
         await showNativeMenu(position);

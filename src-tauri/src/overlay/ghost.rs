@@ -1,9 +1,9 @@
-//! The "ghost": a click-through, output-sized layer surface **per monitor** that can show a
-//! copy of the clock while it is dragged.
+//! The "ghost": a click-through, output-sized layer surface **per monitor** that shows a copy of
+//! the clock while it is dragged.
 //!
-//! Why at all: a layer surface belongs to exactly one output. The clock moves by CSS inside its
-//! full-output surface, but is cut off at the surface's edge. When it reaches onto another
-//! monitor while dragging, that monitor's ghost draws the rest.
+//! Why at all: the clock's own surface is only as large as the clock (anything larger costs GPU
+//! time on every repaint, all day), and moving a layer surface by its margins is not smooth. So
+//! while dragging, the ghosts draw the clock, each the part on its output.
 //!
 //! Each ghost is a webview with its own WebKit process (~60 MB). They are therefore created on
 //! the first drag and destroyed again after [`IDLE_LIFETIME`] without dragging, instead of
@@ -46,9 +46,7 @@ fn all(app: &tauri::AppHandle) -> Vec<(String, tauri::WebviewWindow)> {
 /// `pointerup`, `pointercancel` and the effect cleanup in the frontend clean up; this timeout
 /// covers the webview dying before any of those runs.
 ///
-/// ponytail: this also caps the length of ONE drag. A drag over 30 s loses the clock copy;
-/// dragging itself goes on, since the final position comes from the pointer, not the ghost. If
-/// that ever matters: a keepalive from the frontend on every move.
+/// A running drag pushes it back with [`ghost_keep_alive`].
 const SAFETY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long hidden ghosts are kept for the next drag before they are destroyed. Dragging is
@@ -173,10 +171,9 @@ fn create_one(app: &tauri::AppHandle, label: &str, monitor: &gtk::gdk::Monitor) 
     gtk_win.input_shape_combine_region(Some(&gtk::cairo::Region::create()));
 }
 
-/// Shows **all** ghosts, each empty at first. While dragging, the real clock draws on its own
-/// output; where it reaches across a monitor border, the other output's ghost draws a copy
-/// (`ghost-pos` from the frontend). Dropped on another monitor, the copy bridges the moment in
-/// which the clock surface is moved there.
+/// Shows **all** ghosts, each empty at first. While dragging, they draw the clock (`ghost-pos`
+/// from the frontend) and the real one is invisible. On release the copy bridges the moment in
+/// which the clock surface is moved.
 ///
 /// Order: clear first, then `show()`. The other way round, the copy would stand for one frame
 /// where the previous drag left it.
@@ -206,6 +203,12 @@ pub fn ghost_hide(app: tauri::AppHandle) {
             let _ = win.destroy();
         }
     });
+}
+
+/// Sent every few seconds by the frontend while a drag runs.
+#[tauri::command]
+pub fn ghost_keep_alive(app: tauri::AppHandle) {
+    arm_safety_timeout(&app);
 }
 
 fn arm_safety_timeout(app: &tauri::AppHandle) {

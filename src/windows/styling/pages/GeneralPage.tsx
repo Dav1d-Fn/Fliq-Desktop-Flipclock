@@ -8,6 +8,7 @@ import { SettingRow } from "../controls/SettingRow";
 import { SettingsCard } from "../controls/SettingsCard";
 import { PageHeader } from "../layout/PageHeader";
 import { OverlayModeRow } from "./OverlayModeRow";
+import { UpdatesCard } from "./UpdatesCard";
 
 async function resetAllSettings(confirmText: string)
 {
@@ -77,6 +78,8 @@ export function GeneralPage()
                 </SettingRow>
                 <OverlayModeRow />
             </SettingsCard>
+
+            <UpdatesCard />
 
             <SettingsCard title={strings.general.resetCard}>
                 <SettingRow label={strings.general.resetLabel} description={strings.general.resetDescription}>

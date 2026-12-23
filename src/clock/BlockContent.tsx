@@ -1,4 +1,3 @@
-import Tick from "@pqina/flip";
 import "@pqina/flip/dist/flip.min.css";
 import "../styles/flipclockstyles.css";
 import { CSSProperties, ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -8,10 +7,11 @@ import { useClockPreview } from "./ClockPreview";
 import { ClockTemplate, type Segment } from "./ClockTemplate";
 import { CalendarSegment } from "./CalendarSegment";
 import { ClockFace } from "./faces/ClockFace";
-import { progressShare } from "./ProgressShare";
+import { progressShare, progressSteps } from "./ProgressShare";
 import { StyledText } from "./StyledText";
 import { InkBounds } from "./InkBounds";
 import { maxSizeShare } from "./SizeLimit";
+import { TickRoot } from "./TickRoot";
 import { TimeCharacters } from "./TimeCharacters";
 import type { CalendarLayout } from "../calendar/CalendarTypes";
 import type { IconStyle } from "../layout/ClockLayout";
@@ -70,7 +70,7 @@ export function BlockContent({ segments, justify, alignItems, sizeShare, heightF
     {
         // A progress bar block has no Tick.js content, only the bar.
         const root = contentRef.current;
-        const tick = root ? Tick.DOM.create(root) : null;
+        const tick = root ? new TickRoot(root) : null;
         const renderedLayout = template.layoutSignature();
 
         // Own timer instead of Tick.helper.interval: that one pauses while document.hidden and
@@ -97,7 +97,7 @@ export function BlockContent({ segments, justify, alignItems, sizeShare, heightF
             {
                 const values: Record<string, string> = {};
                 template.collectValues(values);
-                tick.value = values;
+                tick.show(values);
             }
             updateProgressBar();
 
@@ -108,7 +108,7 @@ export function BlockContent({ segments, justify, alignItems, sizeShare, heightF
                 setCurrentMinute(new Date());
             }
         };
-        // Smooth: slides over the coming second (CSS transition) to where it is then; stepped:
+        // Smooth: slides over the coming second (CSS transition, one step per pixel) to where it is then; stepped:
         // jumps without one. Full at the end of the unit, then back to one step: the jump back
         // is drawn without a transition, never sliding backwards.
         const progressBar = template.progressBar();
@@ -121,7 +121,9 @@ export function BlockContent({ segments, justify, alignItems, sizeShare, heightF
             }
             const motion = progressBar.motion ?? "smooth";
             const share = progressShare(new Date(), progressBar.unit ?? "minute", motion);
-            fill.style.transition = motion === "stepped" || share < lastBarShare ? "none" : "";
+            const track = fill.parentElement?.clientWidth ?? 0;
+            const steps = progressSteps((share - lastBarShare) * track * window.devicePixelRatio);
+            fill.style.transition = motion === "stepped" || share < lastBarShare ? "none" : `width 1s steps(${steps})`;
             fill.style.width = `${share * 100}%`;
             lastBarShare = share;
         };
@@ -131,10 +133,7 @@ export function BlockContent({ segments, justify, alignItems, sizeShare, heightF
         return () =>
         {
             window.clearTimeout(timer);
-            if (root)
-            {
-                Tick.DOM.destroy(root);
-            }
+            tick?.destroy();
         };
         // The block is remounted for new segments, so this runs once per mount on purpose.
     }, []);
